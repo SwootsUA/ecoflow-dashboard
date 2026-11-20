@@ -552,8 +552,8 @@ def demo() -> None:
         # the family page needs no login and shows no watts
         with closing(sqlite3.connect(DB)) as stored:
             stored.execute("DROP TABLE readings")
-            stored.execute("CREATE TABLE readings (ts, battery_level, battery_charge_limit_min, ac_input_voltage, ac_input_power, output_power, raw)")
-            stored.execute("INSERT INTO readings VALUES (?, 55, 15, 0, 0, 171, '{}')", (int(time.time()),))
+            stored.execute("CREATE TABLE readings (ts, battery_level, battery_charge_limit_min, ac_input_voltage, ac_input_power, output_power, ac_output_power, raw)")
+            stored.execute("INSERT INTO readings VALUES (?, 55, 15, 0, 0, 171, 171, '{}')", (int(time.time()),))
             stored.commit()
         OUTAGES.write_text(json.dumps({"days": {}, "drain": {"PC on": 20, "PC off": 2.8}}))
         page = client.__class__(app).get("/live")

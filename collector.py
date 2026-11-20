@@ -405,7 +405,7 @@ def demo() -> None:
     global LIVE, VIEWER, EVERY, TICK, ALWAYS_HOLD, RELEASE, REQUEST, RESULT
     grid = open_db(Path(":memory:"))
     on = {"battery_level": 99.0, "battery_charge_limit_min": 15, "ac_input_voltage": 228, "ac_input_power": 0,
-          "input_power": 120, "output_power": 110}
+          "input_power": 120, "output_power": 110, "ac_output_power": 110}
     off = dict(on, ac_input_voltage=0)
     t0 = 1792400000  # stamps in local time below
     assert grid_change(grid, on, t0) is None  # nothing stored yet
@@ -490,8 +490,8 @@ def _demo_changes() -> None:
 
 
 def _demo_sag_guard(path: Path) -> None:
-    on = lambda v: {"ac_input_voltage": v, "ac_input_power": 300, "input_power": 300, "output_power": 250}
-    off = lambda v: {"ac_input_voltage": v, "ac_input_power": 0, "input_power": 0, "output_power": 250}
+    on = lambda v: {"ac_input_voltage": v, "ac_input_power": 300, "input_power": 300, "output_power": 250, "ac_output_power": 250}
+    off = lambda v: {"ac_input_voltage": v, "ac_input_power": 0, "input_power": 0, "output_power": 250, "ac_output_power": 250}
     g = SagGuard(path)
     # steady sagging line, no flipping: nothing
     assert all(g.step(on(176), t) is None for t in range(0, 600, 60))
