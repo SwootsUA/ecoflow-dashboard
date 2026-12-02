@@ -338,6 +338,7 @@ class Collector:
                 low = low_battery(values, load, self.warned)
                 if low:
                     await asyncio.to_thread(tell, low)
+                    await asyncio.to_thread(outages.also, low)
                 self.changes.observe(values, int(self.clock()))
                 if time.monotonic() >= self.row_due:
                     ts = int(self.clock())

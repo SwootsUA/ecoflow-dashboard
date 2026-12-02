@@ -246,14 +246,28 @@ def unplanned_messages(old: dict, events: list[dict], now: dt.datetime | None = 
     return out
 
 
-def send(text: str) -> None:
+def send(text: str, chat_id: str = "") -> None:
     token = os.environ.get("NOTIFY_TOKEN")
     if not token:  # run by hand: show it instead
         print(text)
         return
-    body = json.dumps({"text": text}).encode()
+    body = json.dumps({"text": text} | ({"chat_id": chat_id} if chat_id else {})).encode()
     request = urllib.request.Request(SEND, data=body, headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
     urllib.request.urlopen(request, timeout=15).close()
+
+
+ALSO_CHAT = os.environ.get("OUTAGE_ALSO_CHAT", "")  # gets only the heads-ups: ⚡ before an outage, 🪫 before the cut-off
+
+
+def also(text: str) -> None:
+    """The same heads-up to ALSO_CHAT. A failure there (they never pressed Start) only prints: it must not
+    make the run retry and send him everything twice."""
+    if not (ALSO_CHAT and os.environ.get("NOTIFY_TOKEN")):
+        return
+    try:
+        send(text, ALSO_CHAT)
+    except OSError as e:
+        print(f"telegram {ALSO_CHAT}: {e}", flush=True)
 
 
 def latest_battery() -> dict | None:
@@ -298,6 +312,8 @@ def run() -> None:
             warned.append(e["start"])
     for text in texts + unplanned_messages(old, events, now):
         send(text)  # a failed send raises before the save, so the next run tries again
+        if text.startswith("⚡"):  # the 30-minute warnings, not the posted or changed schedules
+            also(text)
     save({"queue": QUEUE, "checked": now.isoformat(), "days": days, "unplanned": events, "warned": warned,
           "drain": DRAIN})
 
