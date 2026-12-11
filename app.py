@@ -293,7 +293,8 @@ def step_buckets(start, events, since: int, until: int, bucket: int, low: bool) 
 def fine_history(db: sqlite3.Connection, columns: list, since: int, until: int, bucket: int) -> dict | None:
     """Buckets under a minute, rebuilt from the per-second change log; minute rows before the log began."""
     try:
-        first = db.execute("SELECT MIN(ts) FROM changes").fetchone()[0]
+        # per field through the primary key: a bare MIN(ts) scans all 4 M rows, 8-27 s on a cold cache
+        first = db.execute("SELECT MIN((SELECT MIN(ts) FROM changes WHERE field = f.id)) FROM fields f").fetchone()[0]
         ids = dict(db.execute(f"SELECT name, id FROM fields WHERE name IN ({','.join('?' * len(columns))})", columns))
     except sqlite3.OperationalError:  # no change log yet
         return None
