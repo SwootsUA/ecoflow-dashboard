@@ -26,8 +26,40 @@
     </div>
 
     <div class="card">
-      <h2>Можливі відключення</h2>
-      {% for when in slots %}<div class="stat-sub">{{ when }}</div>{% else %}<div class="stat-sub">не заплановані</div>{% endfor %}
+      <h2>Світло сьогодні і завтра</h2>
+      {% macro bar(a, b, kind, what) %}<rect class="tl-{{ kind }}" x="{{ a }}" width="{{ b - a }}" height="10"><title>{{ what }} {{ clock(a) }}–{{ clock(b) }}</title></rect>{% endmacro %}
+      {% macro times(spans) %}{% for a, b in spans %}<span>{{ clock(a) }}–{{ clock(b) }}</span>{% endfor %}{% endmacro %}
+      {% macro grid() %}{% for h in range(1, 24) %}<rect class="tl-hour" x="{{ h * 60 - 1 }}" width="2" height="10"/>{% endfor %}{% endmacro %}
+      {% macro hours() %}<div class="tl-axis">{% for h in range(0, 25) %}<span>{{ h }}</span>{% endfor %}</div>{% endmacro %}
+      {% macro plan(title, due, missing, now) %}
+      <section class="tl">
+        <h3>{{ title }}</h3>
+        {% if due is none %}<p class="tl-times">{{ missing }}</p>{% else %}
+        <svg viewBox="0 0 1440 10" preserveAspectRatio="none">
+          {{ bar(0, 1440, 'on', 'Світло за графіком') }}
+          {% for a, b in due %}{{ bar(a, b, 'off', 'Відключення за графіком') }}{% endfor %}
+          {{ grid() }}
+          {% if now is not none %}<rect class="tl-now" x="{{ now - 3 }}" width="6" height="10"><title>Зараз</title></rect>{% endif %}
+        </svg>
+        {{ hours() }}
+        <p class="tl-times">{% if due %}Без світла: {{ times(due) }}{% else %}Відключень за графіком немає{% endif %}</p>
+        {% endif %}
+      </section>
+      {% endmacro %}
+      <section class="tl">
+        <h3>Сьогодні: як було</h3>
+        <svg viewBox="0 0 1440 10" preserveAspectRatio="none">
+          {{ bar(0, day.end, 'hole', 'Немає даних') }}
+          {% for a, b in day.on %}{{ bar(a, b, 'on', 'Світло було') }}{% endfor %}
+          {% for a, b in day.off %}{{ bar(a, b, 'off', 'Світла не було') }}{% endfor %}
+          {{ grid() }}
+        </svg>
+        {{ hours() }}
+        <p class="tl-times">{% if day.off %}Не було: {{ times(day.off) }}{% elif day.on %}Відключень не було{% else %}Немає даних{% endif %}</p>
+      </section>
+      {{ plan('Сьогодні: як мало бути за графіком', day.due, 'На сьогодні графіка немає', day.end) }}
+      {{ plan('Завтра: за графіком', day.tomorrow, 'На завтра графіка ще немає', none) }}
+      <div class="tl-key"><span><i class="tl-on"></i>світло є</span><span><i class="tl-off"></i>світла немає</span><span><i class="tl-hole"></i>немає даних</span><span><i class="tl-now"></i>зараз</span></div>
     </div>
   </div>
 </body>

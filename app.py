@@ -48,6 +48,7 @@ MAX_HOURS = 24 * 366
 app = Flask(__name__)
 app.secret_key = os.environ["SECRET_KEY"]
 from grid import on_grid, refused
+import timeline
 from sso import init_sso  # one login for all *.swoots.dev apps, see sso.py
 init_sso(app)
 app.permanent_session_lifetime = timedelta(days=3650)
@@ -150,23 +151,6 @@ def hours_text(hours: float) -> str:
     return f"{h} год {m} хв" if h < 10 and m else f"{h} год"
 
 
-def possible_outages(outages: dict, now: datetime) -> list[str]:
-    """Posted windows and outages at home that haven't ended, soonest first, as text."""
-    found = set()
-    for day, d in outages.get("days", {}).items():
-        midnight = datetime.fromisoformat(day)
-        for a, b in d.get("windows", []):
-            found.add(tuple(midnight + timedelta(hours=int(t[:2]), minutes=int(t[3:])) for t in (a, b)))
-    for e in outages.get("unplanned", []):
-        found.add((datetime.fromisoformat(e["start"]), datetime.fromisoformat(e["stop"])))
-    days = {now.date(): "сьогодні", (now + timedelta(days=1)).date(): "завтра"}
-    out = []
-    for start, end in sorted(s for s in found if s[1] > now)[:4]:
-        stop = "24:00" if end.time() == datetime.min.time() and end.date() > start.date() else f"{end:%H:%M}"
-        out.append(f"{days.get(start.date(), f'{start:%d.%m}')} {start:%H:%M}–{stop}" + (" (зараз)" if start <= now else ""))
-    return out
-
-
 def newest() -> dict:
     """The collector's live reading while it is fresh (someone has the main page open), else the last stored row."""
     try:
@@ -205,9 +189,10 @@ def load_outages() -> dict:
 
 @app.route("/live")
 def family():
-    """The public page for the family: grid, battery, how long it lasts, possible outages.
-    No watts and no history: the load would show when someone is home."""
+    """The public page for the family: grid, battery, how long it lasts, the day against the schedule.
+    No watts and no load history: they would show when someone is home. The timeline is the grid only."""
     d = newest()
+    now = datetime.now()
     outages = load_outages()
     left = time_left(d, outages)
     level, floor = d.get("battery_level"), d.get("battery_charge_limit_min") or 0
@@ -229,7 +214,9 @@ def family():
         battery=None if level is None else round(level),
         floor=round(floor),
         lasts=lasts,
-        slots=possible_outages(outages, datetime.now()),
+        day=timeline.today(read(lambda db: timeline.read_rows(db, datetime.combine(now.date(), datetime.min.time()).timestamp())),
+                           timeline.load_posts(OUTAGES.with_name("outages-history.jsonl")), outages.get("unplanned", []), now),
+        clock=timeline.clock,
         updated=f"{datetime.fromtimestamp(ts):%H:%M}" if ts else None,
         stale=not ts or time.time() - ts > 180,
     ))
@@ -553,15 +540,16 @@ def demo() -> None:
         # the family page needs no login and shows no watts
         with closing(sqlite3.connect(DB)) as stored:
             stored.execute("DROP TABLE readings")
-            stored.execute("CREATE TABLE readings (ts, battery_level, battery_charge_limit_min, ac_input_voltage, ac_input_power, output_power, ac_output_power, raw)")
-            stored.execute("INSERT INTO readings VALUES (?, 55, 15, 0, 0, 171, 171, '{}')", (int(time.time()),))
+            stored.execute("CREATE TABLE readings (ts, battery_level, battery_charge_limit_min, ac_input_voltage, ac_input_power, input_power, output_power, ac_output_power, raw)")
+            stored.execute("INSERT INTO readings VALUES (?, 55, 15, 0, 0, 0, 171, 171, '{}')", (int(time.time()),))
             stored.commit()
         OUTAGES.write_text(json.dumps({"days": {}, "drain": {"PC on": 20, "PC off": 2.8}}))
         page = client.__class__(app).get("/live")
         text = page.data.decode()
         assert page.status_code == 200 and page.headers["X-Robots-Tag"] == "noindex, nofollow", page.status_code
+        assert "Світло сьогодні" in text and "На завтра графіка ще немає" in text, text
         assert "Немає" in text and "55%" in text and "14 год 17 хв" not in text and "14 год" in text, text
-        assert "171" not in text and "не заплановані" in text and "1,2–1,7 год" in text and "200–300 Вт" in text, text
+        assert "171" not in text and "1,2–1,7 год" in text and "200–300 Вт" in text, text
         assert "Зараз</h2><div class=\"stat-value\">2 год" in text, text  # 171 W -> 19.9 %/h, 40 % above the floor
         # the main page shows the same figure, from /api/live
         live = client.get("/api/live").json
@@ -571,10 +559,6 @@ def demo() -> None:
                              {})[0] - 40 / drain_at(300)) < 1e-9
         assert hours_text(live["hours_left"]) in text
     DB, LIVE, VIEWER, OUTAGES, REQUEST, RESULT, RELEASE = real
-    now = datetime(2026, 11, 4, 13, 0)
-    got = possible_outages({"days": {"2026-11-04": {"windows": [["06:00", "10:00"], ["12:00", "16:00"], ["18:00", "24:00"]]},
-                                     "2026-11-05": {"windows": [["00:00", "02:00"]]}}}, now)
-    assert got == ["сьогодні 12:00–16:00 (зараз)", "сьогодні 18:00–24:00", "завтра 00:00–02:00"], got
     assert span_text(0.4, 0.5) == "24–30 хв" and span_text(0.75, 1.2) == "45 хв – 1,2 год" and span_text(1.2, 1.74) == "1,2–1,7 год"
     assert hours_text(2.0) == "2 год" and hours_text(2.25) == "2 год 15 хв" and hours_text(14.3) == "14 год" and hours_text(0.5) == "30 хв"
 

@@ -120,6 +120,21 @@ td { padding: 0.35rem 0.25rem; border-top: 1px solid var(--bg3); font-variant-nu
 td:first-child { color: var(--fg2); }
 td:last-child { text-align: right; }
 
+/* ── Today on the family page: what was, then what the schedule said ── */
+.tl { padding: 1rem 0; border-top: 1px solid var(--bg3); }
+.tl:first-of-type { border-top: 0; padding-top: 0; }
+.tl h3 { font-size: 1rem; margin-bottom: 0.5rem; }
+.tl svg { display: block; width: 100%; height: 32px; border-radius: 4px; background: var(--bg); }
+.tl-axis { display: flex; justify-content: space-between; color: var(--fg); font-size: 0.75rem; margin-top: 0.3rem; font-variant-numeric: tabular-nums; }
+.tl-axis span { width: 0; display: flex; justify-content: center; } /* no width, so each number sits on its hour */
+.tl-times { color: var(--fg2); font-size: 0.85rem; margin-top: 0.5rem; }
+.tl-times span { color: var(--fg); font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 0.8rem; }
+rect.tl-on { fill: var(--green); } rect.tl-off { fill: var(--red); } rect.tl-hole { fill: #3a3a3a; } rect.tl-now { fill: #fff; } rect.tl-hour { fill: rgba(0, 0, 0, 0.45); }
+.tl-key { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; color: var(--fg2); font-size: 0.8rem; }
+.tl-key span { display: flex; align-items: center; gap: 0.4rem; }
+.tl-key i { width: 12px; height: 12px; border-radius: 3px; }
+i.tl-on { background: var(--green); } i.tl-off { background: var(--red); } i.tl-hole { background: #3a3a3a; } i.tl-now { background: #fff; width: 3px; }
+
 /* ── Login ──────────────────────────────────────────────────────────────── */
 body.login { display: grid; place-items: center; min-height: 100vh; }
 .login-card { width: 280px; text-align: center; padding: 1.5rem; }
@@ -129,6 +144,7 @@ body.login { display: grid; place-items: center; min-height: 100vh; }
 
 /* four tiles in a row, or two by two: never three and an orphan */
 @media (max-width: 720px) {
+  .tl-axis span:nth-child(even) { visibility: hidden; } /* every second hour fits a phone */
   .stats { grid-template-columns: repeat(2, 1fr); }
 }
 
