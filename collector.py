@@ -340,7 +340,9 @@ class Collector:
                     await asyncio.to_thread(tell, low)
                     await asyncio.to_thread(outages.also, low)
                 self.changes.observe(values, int(self.clock()))
-                if time.monotonic() >= self.row_due:
+                # a link that drops before telemetry arrives leaves only settings fields: saving that row
+                # read as "No grid, 0%" and posted a false outage pair (32 on 2026-12-17)
+                if time.monotonic() >= self.row_due and values.get("battery_level") is not None:
                     ts = int(self.clock())
                     change = grid_change(self.db, values, ts)
                     self.changes.flush(self.db)
