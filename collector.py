@@ -43,6 +43,10 @@ RELEASE = Path(os.environ.get("ECOFLOW_RELEASE", "/run/ecoflow-page/release"))
 RELEASE_FOR = 600
 RETRY_WATCHED = 15  # seconds before reconnecting after a failure with someone watching
 QUIET_LIMIT = 10  # seconds without a packet before a held link counts as dead
+# A healthy link holds for days. On 2026-12-17 the Pi's Bluetooth chip got stuck and the link died ~20 times
+# an hour; restarting bluetoothd did nothing, cutting the Pi's power fixed it. More than DROPS dead links in
+# an hour sends one message, then none for DROPS_REPEAT seconds.
+DROPS, DROPS_REPEAT = 10, 86400
 # systemd-timesyncd creates this once the clock is set after boot. The Pi has no clock
 # battery and loses power together with the station, so after an outage it boots on a
 # stale clock; rows stamped before the network answers would land in the past.
@@ -307,6 +311,10 @@ def publish(values: dict, ts: float, extra: dict | None = None) -> None:
         pass  # run by hand without the runtime directory: the database still gets its rows
 
 
+class LinkDied(ConnectionError):
+    """A held link went quiet (not a failed connect: that is also the station off or the phone holding it)."""
+
+
 class Collector:
     def __init__(self, db: sqlite3.Connection, connect=Station.connect, clock=time.time) -> None:
         self.db = db
@@ -318,6 +326,19 @@ class Collector:
         self.recent = deque()  # (ts, output_power) of the last LOAD_WINDOW seconds
         self.warned = set()  # LOW_AT marks already sent this outage
         self.raw_due = 0  # unix time when a minute row next keeps the raw dump
+        self.drops = deque()  # time.monotonic() of the dead links of the last hour
+        self.drops_mute = 0.0  # time.monotonic() until which no drops message goes out
+
+    def dropped(self, now: float) -> str | None:
+        """Count one dead link; the Telegram message when there were too many within the hour, else None."""
+        self.drops.append(now)
+        while self.drops[0] <= now - 3600:
+            self.drops.popleft()
+        if len(self.drops) <= DROPS or now < self.drops_mute:
+            return None
+        self.drops_mute = now + DROPS_REPEAT
+        return (f"📶 Bluetooth to the station dropped {len(self.drops)} times in the last hour. The Pi's Bluetooth chip is "
+                "probably stuck: shut the Pi down, unplug it for 30 s, plug it back in (a reboot may not be enough)")
 
     async def session(self) -> None:
         """One connection: log a row when one is due, and for as long as someone is
@@ -366,7 +387,7 @@ class Collector:
                     print("holding the Bluetooth link", flush=True)
                 await asyncio.sleep(TICK)
                 if station.quiet_for() > QUIET_LIMIT:
-                    raise ConnectionError("station stopped sending")
+                    raise LinkDied("station stopped sending")
         finally:
             if held:
                 print("link released", flush=True)
@@ -402,6 +423,10 @@ class Collector:
             except Exception as e:  # phone app holds the link, station out of range, Bluetooth hiccup
                 print(f"read failed: {type(e).__name__}: {e}", flush=True)
                 retry_at = time.monotonic() + (RETRY_WATCHED if hold() else EVERY)
+                alert = self.dropped(time.monotonic()) if isinstance(e, LinkDied) else None
+                if alert:
+                    print(alert, flush=True)
+                    await asyncio.to_thread(tell, alert)
 
 
 def demo() -> None:
@@ -462,8 +487,20 @@ def demo() -> None:
             _demo_sag_guard(Path(tmp, "guard.json"))
             _demo_changes()
             _demo_low_battery()
+            _demo_drops()
     finally:
         LIVE, VIEWER, EVERY, TICK, REQUEST, RESULT, ALWAYS_HOLD, RELEASE = real
+
+
+def _demo_drops() -> None:
+    c = Collector(open_db(":memory:"))
+    assert all(c.dropped(1000 + i * 180) is None for i in range(DROPS))  # 10 in the hour: not yet
+    assert "dropped 11 times" in c.dropped(1000 + DROPS * 180)
+    assert all(c.dropped(3000 + i * 180) is None for i in range(400))  # still stuck: silent for a day
+    later = 1000 + DROPS * 180 + DROPS_REPEAT
+    assert [bool(c.dropped(later + i * 180)) for i in range(DROPS + 1)] == [False] * DROPS + [True]
+    rare = Collector(open_db(":memory:"))
+    assert all(rare.dropped(i * 400) is None for i in range(100))  # 9 an hour, for half a day
 
 
 def _demo_low_battery() -> None:
